@@ -155,7 +155,7 @@ final class EasyTierService {
         isTransitioning = true
         statusMessage = "正在请求系统授权启动 EasyTier…"
         let cmd = """
-        do shell script "nohup \(script) >\(Self.logPath) 2>&1 </dev/null &" with administrator privileges
+        do shell script "/usr/bin/perl -MPOSIX=setsid -e 'fork() && exit 0; setsid(); open STDIN, q{<}, q{/dev/null}; open STDOUT, q{>}, q{\(Self.logPath)}; open STDERR, q{>&STDOUT}; exec @ARGV' \(script)" with administrator privileges
         """
         let res = await Task.detached(priority: .userInitiated) {
             Self.runCommand(executable: "/usr/bin/osascript", arguments: ["-e", cmd])
