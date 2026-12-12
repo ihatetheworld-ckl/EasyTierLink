@@ -1,0 +1,17 @@
+# Apollo (sunshine.conf) 隐私虚拟屏推荐配置示例
+# 安装位置: C:\Program Files\Apollo\config\sunshine.conf
+
+# 界面语言（可选 zh / en）
+locale = zh
+
+# 允许局域网及虚拟局域网访问 Web 管理台（https://<host>:47990）
+origin_web_ui_allowed = lan
+
+# 无头模式：所有会话强制使用 SudoVDA 虚拟显示器
+headless_mode = enabled
+
+# 隐私屏核心：串流时自动停用物理显示器，仅保留虚拟显示器
+dd_configuration_option = ensure_only_display
+
+# 客户端断开连接后立即自动恢复物理显示器（无需手动退出桌面应用）
+dd_config_revert_on_disconnect = enabled

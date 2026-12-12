@@ -1,0 +1,20 @@
+# Windows EasyTier 启动脚本模板（安装脚本会自动生成此文件）
+# 清空本机代理变量，确保打洞流量直接走物理网卡而非本地代理端口
+$env:HTTP_PROXY = ""
+$env:HTTPS_PROXY = ""
+$env:ALL_PROXY = ""
+$env:http_proxy = ""
+$env:https_proxy = ""
+$env:all_proxy = ""
+
+& "C:\Tools\EasyTier\easytier-windows-x86_64\easytier-core.exe" `
+  --ipv4 10.144.144.1 `
+  --hostname win-pc `
+  --network-name "YOUR_PRIVATE_NETWORK_NAME" `
+  --network-secret "YOUR_STRONG_NETWORK_SECRET" `
+  -p "tcp://et1.fuis.top:11010" `
+  -p "tcp://easytier.weiai.org.cn:11010" `
+  --latency-first true `
+  --multi-thread true `
+  --file-log-dir "C:\Tools\EasyTier" `
+  --file-log-level info

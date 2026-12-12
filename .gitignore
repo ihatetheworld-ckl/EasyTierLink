@@ -1,0 +1,8 @@
+build/
+dist/
+*.app/
+*.zip
+*.log
+*.env
+.creds*
+.DS_Store
