@@ -52,12 +52,6 @@ final class EasyTierService {
             .appendingPathComponent(".local/easytier/start-mac.sh").path
     }
 
-    var moonlightCLIPath: String? {
-        ["/opt/homebrew/bin/moonlight", "/usr/local/bin/moonlight"].first {
-            FileManager.default.isExecutableFile(atPath: $0)
-        }
-    }
-
     var windowsPeer: EasyTierPeer? {
         peers.first(where: { $0.isTarget(ip: targetIP, hostname: targetHostName) })
     }
@@ -250,29 +244,29 @@ final class EasyTierService {
         let runningApps = NSWorkspace.shared.runningApplications.filter {
             $0.bundleIdentifier == domain || $0.localizedName == "Moonlight"
         }
-        if !runningApps.isEmpty && moonlightNeedsRestart {
+        if !runningApps.isEmpty && (directDesktop || moonlightNeedsRestart) {
             for app in runningApps {
                 app.terminate()
             }
-            try? await Task.sleep(for: .milliseconds(900))
+            try? await Task.sleep(for: .milliseconds(700))
         }
         writeMoonlightDefaults(domain: domain)
         moonlightNeedsRestart = false
         statusMessage = directDesktop ? "正在直连 Windows 桌面…" : "已打开 Moonlight"
 
-        if directDesktop, let cli = moonlightCLIPath {
-            let ip = targetIP
-            Task.detached(priority: .userInitiated) {
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: cli)
-                proc.arguments = ["stream", ip, "Desktop"]
-                try? proc.run()
-            }
-        } else {
-            let url = URL(fileURLWithPath: Self.moonlightAppPath)
-            let config = NSWorkspace.OpenConfiguration()
-            _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        let url = URL(fileURLWithPath: Self.moonlightAppPath)
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        if directDesktop {
+            config.arguments = [
+                "stream",
+                "--bitrate", "\(selectedBitrate.rawValue)",
+                selectedMouseMode.isAbsoluteDesktop ? "--absolute-mouse" : "--no-absolute-mouse",
+                targetIP,
+                "Desktop"
+            ]
         }
+        _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: config)
     }
 
     func openApolloWebUI() {
