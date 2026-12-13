@@ -3,10 +3,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 BUILD="$ROOT/build"
-APP="/Applications/EasyTierLink.app"
+APP="${APP_OUT:-/Applications/EasyTierLink.app}"
 
-rm -rf "$BUILD"
-mkdir -p "$BUILD/EasyTierLink.iconset" "$APP/Contents/MacOS" "$APP/Contents/Resources"
+rm -rf "$BUILD" "$APP"
+mkdir -p "$BUILD/EasyTierLink.iconset" "$APP/Contents/MacOS" "$APP/Contents/Resources/bridge"
 
 # Generate refined obsidian squircle app icon with twin-node link glyph
 swift - "$BUILD/EasyTierLink.iconset" <<'SWIFT'
@@ -114,9 +114,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>2.0.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
     <key>NSHighResolutionCapable</key>
@@ -133,6 +133,10 @@ swiftc -O \
     -framework AppKit \
     -o "$APP/Contents/MacOS/EasyTierLink"
 
-codesign --force --deep --sign - "$APP"
-codesign --verify --verbose=2 "$APP"
+cp "$ROOT/bridge/etlink.py" "$ROOT/bridge/easytierlink_mcp.py" "$APP/Contents/Resources/bridge/"
+chmod +x "$APP/Contents/Resources/bridge/etlink.py" "$APP/Contents/Resources/bridge/easytierlink_mcp.py"
+
+SIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+codesign --force --deep --sign "$SIGN_IDENTITY" "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
 echo "Built $APP successfully."

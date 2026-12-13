@@ -51,6 +51,7 @@ struct EasyTierPeer: Codable, Identifiable, Equatable, Sendable {
 
 enum SidebarTab: String, CaseIterable, Identifiable {
     case overview = "概览"
+    case bridge = "算力桥接"
     case stream = "串流调优"
     case nodes = "网络节点"
 
@@ -59,6 +60,7 @@ enum SidebarTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .overview: "gauge.with.dots.needle.67percent"
+        case .bridge: "cpu"
         case .stream: "gamecontroller"
         case .nodes: "network"
         }
@@ -120,5 +122,154 @@ enum MouseMode: Int, CaseIterable, Identifiable {
 
     var isAbsoluteDesktop: Bool {
         self == .desktop
+    }
+}
+
+struct BridgeRouteInfo: Codable, Equatable, Sendable {
+    let route: String
+    let host: String?
+    let port: Int
+    let rttMs: Double?
+    let autoStarted: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case route, host, port
+        case rttMs = "rtt_ms"
+        case autoStarted = "auto_started"
+    }
+}
+
+struct MacMetrics: Codable, Equatable, Sendable {
+    let totalGb: Double
+    let usedGb: Double
+    let freeGb: Double
+    let freePercent: Int
+    let swapUsedMb: Double
+    let pressureLevel: String
+    let shouldOffloadMedium: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case totalGb = "total_gb"
+        case usedGb = "used_gb"
+        case freeGb = "free_gb"
+        case freePercent = "free_percent"
+        case swapUsedMb = "swap_used_mb"
+        case pressureLevel = "pressure_level"
+        case shouldOffloadMedium = "should_offload_medium"
+    }
+}
+
+struct WindowsMetrics: Codable, Equatable, Sendable {
+    let cpuName: String
+    let cpuLoadPercent: Int?
+    let cores: Int
+    let threads: Int
+    let ramTotalGb: Double
+    let ramUsedGb: Double
+    let ramFreeGb: Double
+    let wslDistro: String
+    let wslRunning: Bool
+    let capturedEpoch: Int
+
+    enum CodingKeys: String, CodingKey {
+        case cpuName = "cpu_name"
+        case cpuLoadPercent = "cpu_load_percent"
+        case cores, threads
+        case ramTotalGb = "ram_total_gb"
+        case ramUsedGb = "ram_used_gb"
+        case ramFreeGb = "ram_free_gb"
+        case wslDistro = "wsl_distro"
+        case wslRunning = "wsl_running"
+        case capturedEpoch = "captured_epoch"
+    }
+}
+
+struct BridgeIntegrations: Codable, Equatable, Sendable {
+    let sshKeyReady: Bool
+    let helperInstalled: Bool
+    let codexMcpRegistered: Bool
+    let antigravityMcpRegistered: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case sshKeyReady = "ssh_key_ready"
+        case helperInstalled = "helper_installed"
+        case codexMcpRegistered = "codex_mcp_registered"
+        case antigravityMcpRegistered = "antigravity_mcp_registered"
+    }
+}
+
+struct BridgeSettingsInfo: Codable, Equatable, Sendable {
+    let defaultTarget: String
+    let autoConnectEnabled: Bool
+    let autoDisconnectEnabled: Bool
+    let idleDisconnectMinutes: Int
+    let startedByBridge: Bool
+    let lastActivityEpoch: Double
+
+    enum CodingKeys: String, CodingKey {
+        case defaultTarget = "default_target"
+        case autoConnectEnabled = "auto_connect_enabled"
+        case autoDisconnectEnabled = "auto_disconnect_enabled"
+        case idleDisconnectMinutes = "idle_disconnect_minutes"
+        case startedByBridge = "started_by_bridge"
+        case lastActivityEpoch = "last_activity_epoch"
+    }
+}
+
+struct BridgeJobRecord: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let project: String
+    let target: String
+    let command: String
+    let route: String
+    let status: String
+    let exitCode: Int?
+    let elapsedMs: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case id, project, target, command, route, status
+        case exitCode = "exit_code"
+        case elapsedMs = "elapsed_ms"
+    }
+}
+
+struct BridgeTunnelRecord: Codable, Identifiable, Equatable, Sendable {
+    let pid: Int
+    let localPort: Int
+    let remotePort: Int
+    let host: String
+    let route: String
+
+    var id: String { "\(pid)-\(localPort)-\(remotePort)" }
+
+    enum CodingKeys: String, CodingKey {
+        case pid, host, route
+        case localPort = "local_port"
+        case remotePort = "remote_port"
+    }
+}
+
+struct BridgeStatusPayload: Codable, Equatable, Sendable {
+    let route: BridgeRouteInfo
+    let mac: MacMetrics
+    let windows: WindowsMetrics?
+    let windowsLive: Bool
+    let windowsError: String?
+    let easytierRunning: Bool
+    let integrations: BridgeIntegrations
+    let settings: BridgeSettingsInfo
+    let activeJobs: [BridgeJobRecord]
+    let recentJobs: [BridgeJobRecord]
+    let activeTunnels: [BridgeTunnelRecord]
+
+    enum CodingKeys: String, CodingKey {
+        case route, mac, windows
+        case windowsLive = "windows_live"
+        case windowsError = "windows_error"
+        case easytierRunning = "easytier_running"
+        case integrations, settings
+        case activeJobs = "active_jobs"
+        case recentJobs = "recent_jobs"
+        case activeTunnels = "active_tunnels"
     }
 }

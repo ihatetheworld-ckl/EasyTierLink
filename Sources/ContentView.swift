@@ -55,6 +55,7 @@ struct ContentView: View {
     private var detailTitle: String {
         switch selectedTab {
         case .overview: "实时链路概览"
+        case .bridge: "Mac ↔ Windows 算力桥接"
         case .stream: "Moonlight 串流调优"
         case .nodes: "EasyTier 网络节点"
         }
@@ -91,6 +92,8 @@ struct ContentView: View {
         switch selectedTab {
         case .overview:
             overviewView
+        case .bridge:
+            bridgeView
         case .stream:
             streamView
         case .nodes:
@@ -170,7 +173,241 @@ struct ContentView: View {
         .formStyle(.grouped)
     }
 
-    // MARK: - 2. Stream Tuning
+    // MARK: - 2. Compute Bridge
+
+    private var bridgeView: some View {
+        let autoConnectBinding = Binding<Bool>(
+            get: { service.autoConnectEnabled },
+            set: { newVal in
+                Task {
+                    await service.updateBridgeSettings(
+                        autoConnect: newVal,
+                        autoDisconnect: service.autoDisconnectEnabled,
+                        idleMinutes: service.idleDisconnectMinutes
+                    )
+                }
+            }
+        )
+        let autoDisconnectBinding = Binding<Bool>(
+            get: { service.autoDisconnectEnabled },
+            set: { newVal in
+                Task {
+                    await service.updateBridgeSettings(
+                        autoConnect: service.autoConnectEnabled,
+                        autoDisconnect: newVal,
+                        idleMinutes: service.idleDisconnectMinutes
+                    )
+                }
+            }
+        )
+        let idleMinutesBinding = Binding<Int>(
+            get: { service.idleDisconnectMinutes },
+            set: { newVal in
+                Task {
+                    await service.updateBridgeSettings(
+                        autoConnect: service.autoConnectEnabled,
+                        autoDisconnect: service.autoDisconnectEnabled,
+                        idleMinutes: newVal
+                    )
+                }
+            }
+        )
+
+        return Form {
+            Section("连接通道与双端负载") {
+                LabeledContent("当前 SSH 通道") {
+                    Text(bridgeRouteText)
+                        .foregroundStyle(bridgeRouteColor)
+                        .monospacedDigit()
+                }
+
+                if let mac = service.bridgeStatus?.mac {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Mac 本机内存 (16 GB)")
+                            Spacer()
+                            Text(String(format: "已用 %.1f / %.0f GB · Swap %.0f MB · 压力 %@", mac.usedGb, mac.totalGb, mac.swapUsedMb, pressureLabel(mac.pressureLevel)))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        ProgressView(value: min(max(mac.usedGb / max(mac.totalGb, 1), 0), 1))
+                            .tint(mac.pressureLevel == "high" ? .orange : .blue)
+                    }
+                }
+
+                if let win = service.bridgeStatus?.windows {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Windows 算力端 (\(Int(win.ramTotalGb.rounded())) GB)")
+                            Spacer()
+                            Text(String(format: "可用 %.1f GB · CPU %d%% · WSL2 %@", win.ramFreeGb, win.cpuLoadPercent ?? 0, win.wslRunning ? "运行中" : "待命"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        ProgressView(value: min(max(win.ramUsedGb / max(win.ramTotalGb, 1), 0), 1))
+                            .tint(.green)
+                    }
+                } else {
+                    LabeledContent("Windows 算力端", value: "点击「探测双端负载」获取 32GB / WSL2 实时状态")
+                }
+
+                HStack {
+                    Button {
+                        Task { await service.refreshBridgeStatus(includeWindows: true) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if service.isRefreshingBridge {
+                                ProgressView().controlSize(.small)
+                            }
+                            Text("探测双端负载")
+                        }
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(service.isRefreshingBridge)
+
+                    if let winErr = service.bridgeStatus?.windowsError, !winErr.isEmpty {
+                        Text(winErr)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+
+            Section("Agent 接入状态") {
+                let integrations = service.bridgeStatus?.integrations
+                LabeledContent("SSH 公钥免密 (win-bridge)") {
+                    statusBadge(integrations?.sshKeyReady == true, yes: "已就绪", no: "未配置")
+                }
+                LabeledContent("免密自动拉起 (Helper)") {
+                    statusBadge(integrations?.helperInstalled == true || service.isHelperInstalled, yes: "已授权", no: "需先在网络节点授权")
+                }
+                LabeledContent("Codex MCP (easytierlink_bridge)") {
+                    statusBadge(integrations?.codexMcpRegistered == true, yes: "已注册", no: "未注册")
+                }
+                LabeledContent("Antigravity MCP (easytierlink_bridge)") {
+                    statusBadge(integrations?.antigravityMcpRegistered == true, yes: "已注册", no: "未注册")
+                }
+            }
+
+            Section("智能调度与节能") {
+                Toggle("异地时允许 Agent 自动拉起 EasyTier", isOn: autoConnectBinding)
+                Toggle("空闲且无任务/串流时自动断开 EasyTier", isOn: autoDisconnectBinding)
+                if service.autoDisconnectEnabled {
+                    Picker("空闲断开阈值", selection: idleMinutesBinding) {
+                        Text("5 分钟").tag(5)
+                        Text("15 分钟").tag(15)
+                        Text("30 分钟").tag(30)
+                        Text("60 分钟").tag(60)
+                    }
+                }
+            }
+
+            Section("卸载任务与端口隧道") {
+                let active = service.bridgeStatus?.activeJobs ?? []
+                let recent = service.bridgeStatus?.recentJobs ?? []
+                let tunnels = service.bridgeStatus?.activeTunnels ?? []
+
+                if active.isEmpty && recent.isEmpty && tunnels.isEmpty {
+                    Text("当前无进行中或最近卸载的 Windows 任务。在 Codex / Antigravity 中执行重型构建、测试或容器任务时将自动调度。")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(active) { job in
+                        jobRow(job, isActive: true)
+                    }
+                    ForEach(recent) { job in
+                        jobRow(job, isActive: false)
+                    }
+                    ForEach(tunnels) { t in
+                        HStack {
+                            Circle().fill(Color.blue).frame(width: 7, height: 7)
+                            Text("端口隧道 127.0.0.1:\(t.localPort) → \(t.host):\(t.remotePort)")
+                                .monospacedDigit()
+                            Spacer()
+                            Text(t.route.uppercased())
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if !tunnels.isEmpty {
+                        Button("关闭全部隧道") {
+                            Task { await service.closeAllBridgeTunnels() }
+                        }
+                        .buttonStyle(.glass)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func statusBadge(_ ok: Bool, yes: String, no: String) -> some View {
+        Text(ok ? yes : no)
+            .foregroundStyle(ok ? .green : .secondary)
+    }
+
+    private func jobRow(_ job: BridgeJobRecord, isActive: Bool) -> some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(isActive ? Color.orange : (job.status == "completed" ? Color.green : Color.red))
+                .frame(width: 7, height: 7)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(job.project) · \(job.command)")
+                    .lineLimit(1)
+                Text("\(job.target.uppercased()) · \(job.route.uppercased())")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if isActive {
+                Text("运行中")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else if let ms = job.elapsedMs {
+                Text(String(format: "%.1fs", ms / 1000.0))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        }
+    }
+
+    private var bridgeRouteText: String {
+        guard let r = service.bridgeStatus?.route else { return "检测中" }
+        switch r.route {
+        case "lan":
+            if let rtt = r.rttMs {
+                return String(format: "局域网直连 (%@ · %.1f ms)", r.host ?? "LAN", rtt)
+            }
+            return "局域网直连 (\(r.host ?? "LAN"))"
+        case "easytier":
+            if let rtt = r.rttMs {
+                return String(format: "EasyTier P2P (%@ · %.0f ms)", r.host ?? "10.144.144.1", rtt)
+            }
+            return "EasyTier P2P (\(r.host ?? "10.144.144.1"))"
+        default:
+            return service.autoConnectEnabled ? "待机（Agent 用时自动拉起）" : "未连通"
+        }
+    }
+
+    private var bridgeRouteColor: Color {
+        switch service.bridgeStatus?.route.route {
+        case "lan", "easytier": .green
+        default: .secondary
+        }
+    }
+
+    private func pressureLabel(_ level: String) -> String {
+        switch level {
+        case "high": "高"
+        case "medium": "中"
+        default: "低"
+        }
+    }
+
+    // MARK: - 3. Stream Tuning
 
     private var streamView: some View {
         let bitrateBinding = Binding<BitratePreset>(
@@ -242,6 +479,35 @@ struct ContentView: View {
                         ForEach(service.publicPeers) { peer in
                             peerRow(peer)
                         }
+                    }
+                }
+            }
+
+            Section("免密授权") {
+                LabeledContent("免密连接组件") {
+                    Text(service.isHelperInstalled ? "已启用（连接与断开无需再验证）" : "未启用（首次连接时授权一次）")
+                        .foregroundStyle(service.isHelperInstalled ? .green : .secondary)
+                }
+
+                HStack(spacing: 10) {
+                    if service.isHelperInstalled {
+                        Button("同步最新配置") {
+                            Task { await service.installPasswordlessHelper() }
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(service.isTransitioning)
+
+                        Button("移除免密授权") {
+                            Task { await service.uninstallPasswordlessHelper() }
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(service.isTransitioning)
+                    } else {
+                        Button("立即启用免密授权") {
+                            Task { await service.installPasswordlessHelper() }
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(service.isTransitioning)
                     }
                 }
             }
