@@ -495,10 +495,10 @@ final class EasyTierService {
             /usr/bin/perl -MPOSIX=setsid -e '
               fork() && exit 0;
               setsid();
-              open STDIN, "<", "/dev/null";
-              open STDOUT, ">", $ARGV[0];
-              open STDERR, ">&STDOUT";
-              exec $ARGV[1];
+              open(STDIN, "<", "/dev/null") or die $!;
+              open(STDOUT, ">", $ARGV[0]) or die $!;
+              open(STDERR, ">&", \\*STDOUT) or die $!;
+              exec { $ARGV[1] } $ARGV[1] or die "exec failed: $!";
             ' "$LOG_PATH" "$START_SCRIPT"
             ;;
           stop)
